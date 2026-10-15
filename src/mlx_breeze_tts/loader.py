@@ -71,11 +71,49 @@ def _apply_quantization(
     )
 
 
+def quantize_depth_decoder(
+    model: "Model", bits: int = 8, group_size: int = 64
+) -> int:
+    """Quantize the depth decoder's linear layers in place.
+
+    The official "sensitive-bf16" policy keeps the codebook-autoregressive
+    depth decoder at full bfloat16 while the backbone is 4-bit. On Apple
+    Silicon the depth decoder is the dominant inference cost (about 80% of
+    wall time), so re-quantizing it to 8-bit (a safe, near-lossless choice)
+    or 4-bit is the main throughput lever. Returns the number of quantized
+    layers; 0 means the depth decoder was left untouched.
+    """
+    depth = getattr(model, "depth_decoder", None)
+    if depth is None:
+        return 0
+
+    def predicate(path: str, module: nn.Module) -> bool:
+        if not hasattr(module, "to_quantized") or not hasattr(module, "weight"):
+            return False
+        return module.weight.shape[-1] % group_size == 0
+
+    nn.quantize(
+        depth,
+        group_size=group_size,
+        bits=bits,
+        mode="affine",
+        class_predicate=predicate,
+    )
+    # A compiled depth frame captures the pre-quantization graph; force a
+    # rebuild on the next generate() call.
+    model._compiled_depth_frame = None
+    return sum(
+        1 for _name, module in depth.named_modules() if hasattr(module, "scales")
+    )
+
+
 def load(
     model: str | Path = DEFAULT_MODEL,
     *,
     revision: str | None = None,
     lazy: bool = False,
+    depth_bits: int | None = None,
+    depth_group: int = 64,
 ) -> Model:
     model_path = resolve_model_path(model, revision=revision)
     config_path = model_path / "config.json"
@@ -86,6 +124,10 @@ def load(
     weights = Model.sanitize(_load_weights(model_path))
     _apply_quantization(instance, config_data, weights)
     instance.load_weights(list(weights.items()), strict=True)
+    if depth_bits is not None:
+        if depth_bits not in (4, 8):
+            raise ValueError("depth_bits must be 4 or 8")
+        quantize_depth_decoder(instance, bits=depth_bits, group_size=depth_group)
     instance = Model.post_load_hook(instance, model_path)
     if not lazy:
         mx.eval(instance.parameters())

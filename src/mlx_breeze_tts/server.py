@@ -26,7 +26,8 @@ MAX_STREAM_SECONDS = 300.0  # a stream open longer than this is abandoned
 
 
 def create_app(
-    model=None, model_id: str = DEFAULT_MODEL, *, inline_inference: bool = False
+    model=None, model_id: str = DEFAULT_MODEL, *, depth_bits: int | None = None,
+    inline_inference: bool = False,
 ):
     try:
         from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -104,7 +105,16 @@ def create_app(
         try:
             from .loader import load
 
-            state["model"] = await inference_call(load, model_id)
+            if depth_bits is None:
+                state["model"] = await inference_call(load, model_id)
+            else:
+                # depth_bits is a load-time option, not a request parameter,
+                # so it must reach load() without threading it through the
+                # executor as a repeated positional argument.
+                def _load():
+                    return load(model_id, depth_bits=depth_bits)
+
+                state["model"] = await inference_call(_load)
             state["status"] = "ok"
         except Exception:
             state["status"] = "error"
@@ -170,7 +180,11 @@ def create_app(
     def health():
         if state["status"] != "ok":
             return JSONResponse({"status": state["status"]}, status_code=503)
-        return {"status": "ok", "sample_rate": 24_000}
+        return {
+            "status": "ok",
+            "sample_rate": 24_000,
+            "depth_bits": depth_bits,
+        }
 
     @app.post("/v1/audio/speech")
     async def speech(

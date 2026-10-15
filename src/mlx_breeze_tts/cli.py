@@ -161,6 +161,15 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--model", dest="model_option")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=7860)
+    serve.add_argument(
+        "--depth-bits",
+        type=int,
+        choices=[4, 8],
+        default=None,
+        help="Re-quantize the depth decoder to N bits (default: leave at "
+        "checkpoint precision; 8 is the recommended safe throughput gain, "
+        "4 is the maximum gain but can truncate some generations).",
+    )
     return parser
 
 
@@ -220,7 +229,11 @@ def main(argv=None) -> int:
         from .server import create_app
 
         model_id = args.model_option or args.model_pos or DEFAULT_MODEL
-        uvicorn.run(create_app(model_id=model_id), host=args.host, port=args.port)
+        uvicorn.run(
+            create_app(model_id=model_id, depth_bits=args.depth_bits),
+            host=args.host,
+            port=args.port,
+        )
         return 0
     if args.command == "benchmark":
         from .benchmark import run_benchmark

@@ -109,7 +109,11 @@ def test_http_health_and_pcm_contract():
     with TestClient(create_app(model=FakeModel(), model_id="fake")) as client:
         health = client.get("/health")
         assert health.status_code == 200
-        assert health.json() == {"status": "ok", "sample_rate": 24000}
+        assert health.json() == {
+            "status": "ok",
+            "sample_rate": 24000,
+            "depth_bits": None,
+        }
 
         response = client.post("/v1/audio/speech", data={"text": "hello"})
         eager_response = client.post(
