@@ -192,6 +192,7 @@ def create_app(
         instruction: str = Form("Speak clearly and naturally."),
         cfg_scale: float = Form(1.0),
         streaming_interval: float = Form(2.0),
+        voice: str = Form(""),
         ref_audio: UploadFile | None = File(None),
         ref_text: str = Form(""),
         seed: int = Form(42),
@@ -229,6 +230,7 @@ def create_app(
                 def start_generation():
                     active_generator = state["model"].generate(
                         text=text,
+                        voice=voice or None,
                         instruct=instruction,
                         cfg_scale=cfg_scale,
                         ref_audio=temp_path,
